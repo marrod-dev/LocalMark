@@ -53,6 +53,9 @@ val firestore by lazy {
 | `PersistentCacheSettings` | Yes (SQLite on device) | 104 MB |
 | `MemoryCacheSettings` | No | Unlimited |
 
+On Android the persistent cache is already the default; the app sets it explicitly to make the choice
+visible and to have one place to change the cache size or switch to `MemoryCacheSettings`.
+
 ### Collection and document references
 
 ```kotlin
@@ -197,7 +200,7 @@ Any remote change (e.g. a confirmation from another user) is reflected in the UI
 1. Enable Cloud Firestore for your Firebase project in the Firebase Console.
 2. Add `firebase.firestore` to Gradle dependencies.
 3. Obtain the `FirebaseFirestore` instance via `Firebase.firestore`.
-4. Configure `PersistentCacheSettings` for offline support.
+4. Optionally configure the cache (`PersistentCacheSettings` is the default on Android; change it to adjust the size or use a memory-only cache).
 5. Define collection-name constants in one central object.
 6. Use `.await()` for one-shot reads/writes and `.snapshots()` for real-time flows.
 7. Use `FieldValue.arrayUnion` / `arrayRemove` / `increment` for concurrent-safe updates.
