@@ -1,119 +1,153 @@
 # LocalMark
 
-A reference Android application demonstrating how to integrate Google Maps, Firebase, and related platform services within a single Jetpack Compose codebase, following modern Android architecture conventions.
+Drop markers with photos on a map, find places nearby and keep everything in sync across devices –
+a complete Jetpack Compose app that wires Google Maps Platform and Firebase together.
 
----
+## What you'll learn
 
-## Table of Contents
+- How to show a Google Map in Compose and drive its camera and markers from a ViewModel (Maps Compose)
+- How to stream the device location as a `Flow` with the Fused Location Provider
+- How to add place search with the Places SDK (New) and reverse-geocode a tap with the Geocoding REST API
+- How to sign in with email/password or **Sign in with Google** via Credential Manager and Firebase Auth
+- How to store data in Cloud Firestore with an offline cache and observe it as a `Flow`
+- How to take a photo with `FileProvider`, fix its EXIF rotation, shrink it and upload it to Cloud Storage
 
-1. [Overview](#overview)
-2. [Features](#features)
-3. [Architecture](#architecture)
-4. [Tech Stack](#tech-stack)
-5. [Project Setup](#project-setup)
-6. [Key API Documentation](#key-api-documentation)
-7. [Module Structure](#module-structure)
-8. [Contributing](#contributing)
+## Requirements
 
----
-
-## Overview
-
-LocalMark is an Android teaching project that demonstrates how to use  several Google and Firebase services inside a single, production-like Compose application. It is intentionally scoped to be easy to read and follow while still covering real-world patterns such as unidirectional data flow, offline-first data persistence, camera and file-provider flows, and OAuth sign-in.
-
----
-
-## Features
-
-| Feature | Details |
+| | |
 |---|---|
-| Interactive map | Pan, zoom, and drop markers via **Maps SDK for Android** (Compose wrapper) |
-| Place search | Autocomplete-powered search bar powered by **Google Places SDK** |
-| Live location | One-shot and continuous device location via **Fused Location Provider** |
-| Reverse geocoding | Tap-to-address lookup via the **Google Maps Geocoding REST API** |
-| Photo capture | In-app camera with EXIF correction and resizing before upload |
-| Cloud sync | Markers stored in **Cloud Firestore**; photos in **Firebase Cloud Storage** |
-| Authentication | Email/password and Google One Tap sign-in via **Firebase Authentication** |
+| Device | A device or emulator with Google Play services; a physical device is recommended for the camera and GPS |
+| Android | 8.0 (API 26)+ |
+| Android Studio | A version that supports AGP 9.2 |
+| Accounts / keys | A Google Cloud project (Maps SDK for Android, Places API (New), Geocoding API) and a Firebase project (Authentication, Firestore, Storage) |
 
----
+## Getting started
 
-## Architecture
-
-```
-app/
-├── data/          # Repositories, remote data sources, DTOs
-├── di/            #  manual DI modules
-├── location/      # Fused Location Provider wrappers
-├── ui/
-│   ├── components/  # Reusable Compose components (buttons, cards, …)
-│   ├── helpers/     # UiText, extension functions
-│   ├── navigation/  # NavGraph + route definitions
-│   ├── screens/
-│   │   ├── map/     # Map screen + ViewModel
-│   │   └── signin/  # Sign-in screen + ViewModel
-│   └── theme/       # Color, typography, shapes, spacing tokens
-└── util/          # General-purpose utilities
+```bash
+git clone https://github.com/marrod-dev/LocalMark.git
 ```
 
-The app follows a **unidirectional-data-flow** pattern: each screen has a ViewModel initialized via a viewModelFactory approach.
-
----
-
-
-## Project Setup
-
-### Prerequisites
-
-* A Google Cloud project with the following APIs enabled:
-  * Maps SDK for Android
-  * Geocoding API
-  * Places API (New)
-* A Firebase project with Authentication, Firestore, and Storage enabled
-
-### Steps
-
-1. **Clone the repo**
-
-2. **Add your `google-services.json`**
-
-   Download it from the Firebase Console and place it at `app/google-services.json`.
-
-3. **Configure API keys**
-
-   Copy `local.defaults.properties` to `local.properties` (already git-ignored) and fill in your keys:
+1. Open the project in Android Studio.
+2. In the Firebase Console register the app, enable **Email/Password** and **Google** sign-in,
+   add your debug (and release) **SHA-1**, then put `google-services.json` in `app/`.
+3. Copy `local.defaults.properties` to `local.properties` (git-ignored) and fill in:
 
    ```properties
-   MAPS_API_KEY=YOUR_GOOGLE_MAPS_KEY
-   PLACES_API_KEY=YOUR_PLACES_KEY
-   GEOCODING_API_KEY=YOUR_GEOCODING_KEY
-   ``` 
+   MAPS_API_KEY=...          # Maps SDK + Places SDK, restricted to your app (package + SHA-1)
+   GEOCODING_API_KEY=...     # Geocoding REST API only – see Pitfalls
+   GOOGLE_WEB_CLIENT_ID=...  # "Web client" OAuth ID from Firebase → Authentication → Google
+   ```
 
-   The Secrets Gradle Plugin reads these at build time and injects them into `BuildConfig` / the manifest.
+   The Secrets Gradle Plugin turns these into `BuildConfig` fields and manifest placeholders.
+4. Run the app, create an account (or sign in with Google), allow location and tap the map to add a marker.
 
-4. **Build and run**
+## How it works
 
+Each screen has a ViewModel that combines several `Flow`s – markers from Firestore, the device location,
+the selected filters and the search radius – into one UI state. Repositories hide the Google and Firebase
+SDKs; a small manual DI container (`AppContainer`) creates them once.
 
----
+```mermaid
+flowchart LR
+    Loc[Fused Location<br/>Flow] --> VM[MapViewModel<br/>combine]
+    FS[Firestore<br/>snapshots] --> VM
+    Filters[filters + radius] --> VM
+    VM --> UI[MapScreen<br/>Maps Compose]
+    UI -- tap --> Geo[Geocoding REST] --> Sheet[Add marker sheet]
+    Sheet -- photo --> Cam[TakePicture + FileProvider] --> St[Cloud Storage]
+    Sheet -- save --> FS
+```
 
-## Key API Documentation
+### Where to look
 
-Each integration is documented in detail in the [`docs/`](docs/) folder:
+| File | What's inside |
+|---|---|
+| [`ui/screens/map/MapCameraState.kt`](app/src/main/java/pl/marrod/localmark/ui/screens/map/MapCameraState.kt) | Map camera control from code |
+| [`ui/screens/map/MapViewModel.kt`](app/src/main/java/pl/marrod/localmark/ui/screens/map/MapViewModel.kt) | The heart of the app: combining location, markers, filters and radius into UI state |
+| [`location/LocationProvider.kt`](app/src/main/java/pl/marrod/localmark/location/LocationProvider.kt) | Fused Location Provider wrapped in a `Flow`, plus the last known location |
+| [`data/repository/GeocodingRepository.kt`](app/src/main/java/pl/marrod/localmark/data/repository/GeocodingRepository.kt) | Reverse geocoding with Retrofit and kotlinx.serialization |
+| [`data/repository/PlacesRepository.kt`](app/src/main/java/pl/marrod/localmark/data/repository/PlacesRepository.kt) | Place autocomplete and details with the Places SDK (New) |
+| [`data/firebase/FirebaseAuthentication.kt`](app/src/main/java/pl/marrod/localmark/data/firebase/FirebaseAuthentication.kt) | Email/password and Sign in with Google (Credential Manager) |
+| [`data/firebase/FirebaseProvider.kt`](app/src/main/java/pl/marrod/localmark/data/firebase/FirebaseProvider.kt) | Firebase instances and the Firestore cache settings |
+| [`data/firebase/MarkersDataSource.kt`](app/src/main/java/pl/marrod/localmark/data/firebase/MarkersDataSource.kt) | Firestore reads as `Flow` (`snapshots()`) and writes |
+| [`ui/screens/map/CameraLauncher.kt`](app/src/main/java/pl/marrod/localmark/ui/screens/map/CameraLauncher.kt) | Camera permission + `TakePicture` with a `FileProvider` URI |
+| [`util/extensions.kt`](app/src/main/java/pl/marrod/localmark/util/extensions.kt) | EXIF rotation fix and resizing before upload |
+| `ui/components/` | UI building blocks – can be skipped when you study the APIs |
 
-| # | Topic | File |
+## Walkthrough
+
+Every step has a detailed guide in [`docs/`](docs/) with dependencies, core concepts and a setup checklist.
+
+### 1. Show the map – [docs/01_google_maps.md](docs/01_google_maps.md)
+`GoogleMap` from Maps Compose. Its `CameraPositionState` is wrapped in a small state holder
+([`MapCameraState`](app/src/main/java/pl/marrod/localmark/ui/screens/map/MapCameraState.kt)) with
+`animateToLocation`, `zoomIn` and `animateToNorth`, so the camera can be moved from code (e.g. to a search result).
+
+### 2. Follow the user – [docs/04_location_provider.md](docs/04_location_provider.md)
+After the location permission is granted, `requestLocationUpdates` is wrapped in a `callbackFlow`:
+collecting it starts updates and cancelling it removes them in `awaitClose`, so there is no manual
+lifecycle bookkeeping.
+
+### 3. Search for places – [docs/03_places.md](docs/03_places.md)
+The SDK is initialised once in `AppContainer`, using the new Places API:
+
+```kotlin
+Places.initializeWithNewPlacesApiEnabled(context, BuildConfig.MAPS_API_KEY)
+```
+
+### 4. Turn a tap into an address – [docs/02_geocoding.md](docs/02_geocoding.md)
+A single Retrofit call to `geocode/json`. The response has many fields the app ignores, so the JSON
+parser is configured with `ignoreUnknownKeys = true`.
+
+### 5. Sign in – [docs/05_firebase_auth.md](docs/05_firebase_auth.md)
+Google sign-in uses Credential Manager (`GetSignInWithGoogleOption`) to get an ID token, which is then
+exchanged for a Firebase credential. Email/password goes straight to Firebase Auth.
+
+### 6. Store markers – [docs/06_firebase_firestore.md](docs/06_firebase_firestore.md)
+Markers live in a Firestore collection observed with `snapshots()`. With the persistent cache, reads are
+served from disk instantly and writes made offline are synced later.
+
+### 7. Attach a photo – [docs/08_camera_image_processing.md](docs/08_camera_image_processing.md), [docs/07_firebase_cloud_storage.md](docs/07_firebase_cloud_storage.md)
+The camera app writes to a `FileProvider` URI; the app then reads the EXIF orientation, rotates and
+downsizes the bitmap and uploads it to Cloud Storage, storing the download URL in the marker document.
+
+## Permissions
+
+| Permission | Android versions | Why |
 |---|---|---|
-| 1 | Google Maps (Maps Compose) | [docs/01_google_maps.md](docs/01_google_maps.md) |
-| 2 | Geocoding REST API | [docs/02_geocoding.md](docs/02_geocoding.md) |
-| 3 | Google Places SDK | [docs/03_places.md](docs/03_places.md) |
-| 4 | Fused Location Provider | [docs/04_location_provider.md](docs/04_location_provider.md) |
-| 5 | Firebase Authentication & OAuth | [docs/05_firebase_auth.md](docs/05_firebase_auth.md) |
-| 6 | Cloud Firestore | [docs/06_firebase_firestore.md](docs/06_firebase_firestore.md) |
-| 7 | Firebase Cloud Storage | [docs/07_firebase_cloud_storage.md](docs/07_firebase_cloud_storage.md) |
-| 8 | Camera & Image Processing | [docs/08_camera_image_processing.md](docs/08_camera_image_processing.md) |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | 6.0+ (runtime) | The user's position on the map and the search radius |
+| `CAMERA` | 6.0+ (runtime) | Taking a photo for a marker |
+| `INTERNET` | all | Maps, Places, Geocoding and Firebase |
+
+## Pitfalls
+
+- **Geocoding returns `REQUEST_DENIED`:** a REST call made with Retrofit carries no package name or SHA-1,
+  so a key restricted to your Android app is always rejected. Use a separate key, restricted by API
+  (Geocoding only) and with a quota, instead.
+- **Sign in with Google fails silently / with a developer error:** the SHA-1 of the signing key is missing
+  in Firebase. Add both the debug and the release fingerprint, then download `google-services.json` again.
+- **Photos appear rotated:** `BitmapFactory` ignores the EXIF orientation. Read the orientation tag
+  *before* decoding and rotate the bitmap yourself.
+- **Places calls fail with an API error:** the app uses the Places API (New); it has to be enabled
+  in the Google Cloud project, the legacy Places API is not enough.
+
+## Out of scope
+
+- **Geo queries:** Firestore has no "markers within X km" query. The app loads the collection and filters
+  by distance on the device (`Location.distanceBetween`), which is fine for a sample, not for millions of markers.
+- No tests, no dependency-injection framework and no modularisation – kept out to keep the APIs in focus.
+
+## Further reading
+
+- [Maps Compose](https://developers.google.com/maps/documentation/android-sdk/maps-compose)
+- [Fused Location Provider](https://developer.android.com/develop/sensors-and-location/location)
+- [Places SDK for Android (New)](https://developers.google.com/maps/documentation/places/android-sdk/overview)
+- [Geocoding API](https://developers.google.com/maps/documentation/geocoding/overview)
+- [Sign in with Google via Credential Manager](https://developer.android.com/identity/sign-in/credential-manager-siwg)
+- [Cloud Firestore – access data offline](https://firebase.google.com/docs/firestore/manage-data/enable-offline)
+- [Cloud Storage for Firebase](https://firebase.google.com/docs/storage/android/start)
 
 ---
 
-
-### Built as a teaching reference for modern Android development.
-
-
-
+<sub>Built with AI assistance (mostly UI and documentation), designed, reviewed and tested on real devices by me.
+Part of [marrod.dev Android samples](https://github.com/marrod-dev) · Licensed under the MIT License, see [LICENSE](LICENSE).</sub>

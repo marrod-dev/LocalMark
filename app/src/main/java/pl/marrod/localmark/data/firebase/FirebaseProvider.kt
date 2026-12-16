@@ -75,8 +75,9 @@ object FirebaseProvider {
      */
     val firestore by lazy {
         Firebase.firestore.apply {
-            // Override the default Firestore settings to enable offline persistence.
-            // Without this, Firestore only works when the device has an active network connection.
+            // Configure the local cache explicitly. On Android the persistent (on-disk) cache is
+            // already the default, so this block does not change behaviour – it makes the choice
+            // visible and is the place to change the cache size or switch to MemoryCacheSettings.
             firestoreSettings = FirebaseFirestoreSettings.Builder()
                 // PersistentCacheSettings instructs the Firestore Android SDK to persist a local
                 // copy of all documents the app has ever fetched to the device's disk.
